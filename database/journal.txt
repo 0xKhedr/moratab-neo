@@ -1,0 +1,80 @@
+[-] Cascading hierarchal authorization modelling options and trade-offs for storage and retrieval
+    [-] Non Schema Modifying
+        - Polymorphic permit target.
+        - GOOD doesn't force the schema into a specific constraining design
+        - BAD  permit target integrity maintenance via triggers, touches many tables
+        [-] Hard-Coded Query
+            - get_ancestry(resource_id) is a function that fetches the ancestor(s) of the resource
+              via joins on all tables participating in the ancestry
+            - GOOD adds a single function of code
+            - BAD  very rigid, joins have to be modified every time a table is integrated into the hierarchy
+        [-] Table Adapters
+            - get_ancestry(resource_id) is a function defined for every table that returns the resource_id and
+              the results the direct ancestor(s)' adapters.
+            [-] Centralized Gateway
+                - One single get_ancestry(resource_id, resource_type) is called instead of the adapters themselves,
+                  the function either dynamically calls the corresponding adapter, or manually switches the adapters against the correct one.
+                - GOOD authorization function would be defined once and not for each table
+                - BAD  dynamic method uses dyanmic SQL, manual method introduces rigidity
+            [-] No Gateway
+                - GOOD relatively flexible and dynamic, systematic integration of new hierarchy members
+                - BAD  the authorization function would be defined for each table, more repetivite code
+    [-] Schema Modifying
+        [-] Common Ancestor
+            - An entity table and an edges table would be defined and appended to
+              whenever a resource or a relationship is created.
+            - GOOD fixed permit target, native interity preservance
+            - BAD  mirroring and the maintenance and repetitive code that comes with it,
+                   multiple added triggers per table, more tables to maintain
+            [-] Adjascency List
+                - Edges table stores only direct ancestry relationships, ancestry retrieved via a recursive CTE.
+                - GOOD space efficient
+                - BAD  not best performance-wise
+            [-] Closure Table
+                - Edges table stores ancestry relationships of every degree between resources.
+                - GOOD very fast, think pre-computed CTE
+                - BAD  space inefficient
+        [-] Materialized Path
+            - Full ancestry is present on every resource.
+            - GOOD space efficient
+            - BAD  no native integrity (enforced via triggers), can't cheaply verify ancestry levels,
+                   user inputs direct ancestor and system resolves path, touches many tables
+        [-] Sole Permissable
+            - Only one of the resource types can be the permit target.
+            - GOOD simpler design
+            - BAD  less fine-grained control, requires another method to handle ancestry retrieval,
+                   top entity requires a root permissable entity
+    ? Touching many tables (performance) vs mirroring (triggers, memory) vs importing (integrity, insertion)
+
+[-] Return values of trigger functions by order [row triggers, statement triggers]
+    [-] Row level (returning NULL always cancels the trigger)
+        - INSERT & UPDATE + BEFORE & AFTER, return NEW
+        - DELETE + BEFORE & AFTER, return OLD (NEW is NULL, leads to cancellation)
+    [-] Statement level (ignored, return NULL conventionally)
+
+<-> Won't filter soft-deleted rows with RLS because a query might intend to display them (trash folder)
+
+[-] Soft delete modelling options and traded-offs
+    [-] Timestamp
+        - A field to indicate deletion would be added to tables.
+        - GOOD restoration is as simple as flipping a switch
+        - BAD  all queries should be aware to exclude deleted items, manual cascade restore
+    [-] Separate Schema
+        - A mirror schema of the original schema is created to house deleted items.
+        - GOOD deleted items are isolated from present items, triggers for cascade restore
+        - BAD  constant synchronization and maintenance headache, restoriation requires queries
+    [-] Single Table Landmass
+        - A single table is created to house deleted items' serialized fields and original table.
+        - GOOD deleted items are isolated from present items
+        - BAD  resoration requires queries, manual cascade restore, prone to schema drift
+
+[-] Candidate I, Adjascency List + Timestamp Deletion
+    [-] Problem I, Slow Hot Path
+        - Ancestry retrieval is hot as authorization depends on it, having a recursive CTE in a hot path isn't
+          the best of practices.
+        - SOLUTION cache table that stores recent ancestry queries' results
+    [-] Problem II, Cascade Soft Delete
+        - Since client facing deletion now uses UPDATE instead of DELETE, subordinates won't be getting
+          a delete signal.
+
+<-> Transition tables are only available for statement level AFTER triggers.
