@@ -78,3 +78,16 @@
           a delete signal.
 
 <-> Transition tables are only available for statement level AFTER triggers.
+
+<-> Polymorphic association instead of a foreign key column for every possible parent conflicts with
+    the current deletion model where graph information is preserved during soft deletion and purged
+    during hard deletion. A foreign key that references the common graph entity fails to propagate
+    cascade delete signals away from the graph, since that depends on referencing the parent tables
+    themselves, which isn't the case here. The best looking solution right now is to source the cascade
+    delete signals from the graph via dynamic SQL, without touching the graph itself.
+
+<-> Side thought: RLS isn't the most performant fit for the hierarchical data model,
+    a more dedicated replacement that relies on maybe views could perhaps be a better solution.
+    This newer solution could honor STABLE functions and be free of weird RLS shortcomings, it
+    would iterate over every ancestry level of the current table and eliminate unmatching rows accordingly,
+    instead of fetching the ancestry of every row independently.
